@@ -31,7 +31,35 @@ if (process.env.NODE_ENV !== 'test') {
   app.use(morgan('dev'));
 }
 
-// Health Check Endpoint
+// Root & Health Check Endpoints
+app.get('/', (req: Request, res: Response) => {
+  res.status(200).json({
+    status: 'online',
+    service: 'Sky Guardians — Drone Flood Disaster Intelligence & Operations Backend',
+    version: '1.0.0',
+    mode: 'Guest Mode (Public Command Access)',
+    health: '/health',
+    apiBaseUrl: '/api/v1',
+    endpoints: {
+      dashboard: '/api/v1/dashboard/summary',
+      waterCoverage: '/api/v1/water-coverage/summary',
+      settlements: '/api/v1/settlements',
+      roads: '/api/v1/roads',
+      infrastructure: '/api/v1/infrastructure',
+      map: '/api/v1/map/layers',
+      missions: '/api/v1/missions',
+      detections: '/api/v1/detections/latest',
+      units: '/api/v1/units',
+      incidents: '/api/v1/incidents',
+      camps: '/api/v1/camps',
+      alerts: '/api/v1/alerts',
+      floodAnalysis: '/api/v1/flood-analysis/timeline',
+      report: '/api/v1/report/current',
+    },
+    timestamp: new Date().toISOString(),
+  });
+});
+
 app.get('/health', (req: Request, res: Response) => {
   res.status(200).json({
     status: 'online',
