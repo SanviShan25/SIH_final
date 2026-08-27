@@ -5,40 +5,33 @@
   "main": "dist/server.js",
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
-    "build": "prisma generate && tsc",
+    "build": "tsc",
     "start": "node dist/server.js",
-    "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate dev",
-    "prisma:push": "prisma db push",
-    "seed": "ts-node src/prisma/seed.ts"
+    "seed": "ts-node src/seed.ts"
   },
   "keywords": [
     "drone",
     "flood-response",
     "disaster-management",
     "express",
-    "typescript",
-    "prisma",
-    "socket.io"
+    "typescript"
   ],
   "author": "Sky Guardians Operations",
   "license": "ISC",
   "dependencies": {
-    "@prisma/client": "^5.19.1",
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
     "@types/morgan": "^1.9.9",
+    "@types/multer": "^2.2.0",
     "@types/node": "^20.14.9",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
+    "exif-parser": "^0.1.12",
     "express": "^4.19.2",
     "morgan": "^1.10.0",
-    "prisma": "^5.19.1",
-    "socket.io": "^4.7.5",
+    "multer": "^2.2.0",
     "ts-node": "^10.9.2",
     "ts-node-dev": "^2.0.0",
-    "typescript": "^5.5.4",
-    "zod": "^3.23.8"
-  },
-  "devDependencies": {}
+    "typescript": "^5.5.4"
+  }
 }
