@@ -10,13 +10,13 @@ def detect_flood_water_ratio(frame):
     try:
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         # Muddy water / flood runoff range
-        lower_brown = np.array([8, 30, 30])
-        upper_brown = np.array([35, 255, 200])
+        lower_brown = np.array([5, 20, 20])
+        upper_brown = np.array([40, 255, 220])
         mask_brown = cv2.inRange(hsv, lower_brown, upper_brown)
 
         # Turbid blue-grey water range
-        lower_blue = np.array([80, 20, 20])
-        upper_blue = np.array([130, 255, 220])
+        lower_blue = np.array([75, 15, 15])
+        upper_blue = np.array([140, 255, 230])
         mask_blue = cv2.inRange(hsv, lower_blue, upper_blue)
 
         water_mask = cv2.bitwise_or(mask_brown, mask_blue)
@@ -33,8 +33,9 @@ def main():
         sys.exit(1)
 
     image_path = sys.argv[1]
-    output_dir = sys.argv[2] if len(sys.argv) > 2 else "data/uploads"
-    model_path = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(__file__), "yolov11_flood.pt")
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    flood_model_path = os.path.join(base_dir, "yolov11_flood.pt")
+    std_model_path = os.path.join(base_dir, "yolo11n.pt")
 
     if not os.path.exists(image_path):
         print(json.dumps({"detections": [], "error": f"Image file not found: {image_path}"}))
@@ -50,71 +51,71 @@ def main():
 
     detections = []
 
-    # Run fine-tuned flood model
-    if os.path.exists(model_path):
+    # 1. Run Standard YOLO11 model with sensitive detection for aerial/drone viewpoints
+    if os.path.exists(std_model_path):
         try:
-            model = YOLO(model_path)
-            results = model.predict(source=frame, conf=0.18, verbose=False)[0]
-            for box in results.boxes:
-                coords = box.xyxy[0].tolist()
-                w_norm = max(0.0, coords[2] - coords[0]) / orig_w
-                h_norm = max(0.0, coords[3] - coords[1]) / orig_h
-                cls_id = int(box.cls[0])
-                cls_name = results.names.get(cls_id, "stranded_person")
-                conf = float(box.conf[0])
-
-                detections.append({
-                    "class": "Person (Stranded)" if "person" in cls_name.lower() else "Victims Group",
-                    "confidence": round(conf, 3),
-                    "bbox": [
-                        round(coords[0] / orig_w, 4),
-                        round(coords[1] / orig_h, 4),
-                        round(w_norm, 4),
-                        round(h_norm, 4)
-                    ]
-                })
-        except Exception as e:
-            sys.stderr.write(f"Custom model error: {e}\n")
-
-    # If general model yolo11n.pt exists or is cached, run it to pick up general people/vehicles/boats
-    std_model_path = os.path.join(os.path.dirname(__file__), "yolo11n.pt")
-    if os.path.exists(std_model_path) or len(detections) == 0:
-        try:
-            std_model = YOLO("yolo11n.pt")
-            std_results = std_model.predict(source=frame, conf=0.25, verbose=False)[0]
+            std_model = YOLO(std_model_path)
+            std_results = std_model.predict(source=frame, conf=0.15, verbose=False)[0]
             for box in std_results.boxes:
                 cls_id = int(box.cls[0])
                 cls_name = std_results.names.get(cls_id, "").lower()
-                # Filter relevant classes for disaster response
-                if cls_name in ["person", "boat", "car", "truck", "bus", "motorcycle"]:
+
+                if cls_name in ["person", "boat", "car", "truck", "bus", "motorcycle", "umbrella", "backpack"]:
                     coords = box.xyxy[0].tolist()
                     w_norm = max(0.0, coords[2] - coords[0]) / orig_w
                     h_norm = max(0.0, coords[3] - coords[1]) / orig_h
                     conf = float(box.conf[0])
 
-                    # Check if not already detected
-                    x_center = (coords[0] + coords[2]) / (2 * orig_w)
-                    y_center = (coords[1] + coords[3]) / (2 * orig_h)
-                    already_found = any(
-                        abs((d["bbox"][0] + d["bbox"][2]/2) - x_center) < 0.08 and
-                        abs((d["bbox"][1] + d["bbox"][3]/2) - y_center) < 0.08
-                        for d in detections
-                    )
+                    display_name = "Person" if cls_name in ["person", "umbrella", "backpack"] else "Boat" if cls_name == "boat" else "Vehicle"
 
-                    if not already_found:
-                        display_name = "Person" if cls_name == "person" else "Boat" if cls_name == "boat" else "Vehicle"
-                        detections.append({
-                            "class": display_name,
-                            "confidence": round(conf, 3),
-                            "bbox": [
-                                round(coords[0] / orig_w, 4),
-                                round(coords[1] / orig_h, 4),
-                                round(w_norm, 4),
-                                round(h_norm, 4)
-                            ]
-                        })
-        except Exception:
-            pass
+                    detections.append({
+                        "class": display_name,
+                        "confidence": round(conf, 3),
+                        "bbox": [
+                            round(coords[0] / orig_w, 4),
+                            round(coords[1] / orig_h, 4),
+                            round(w_norm, 4),
+                            round(h_norm, 4)
+                        ]
+                    })
+        except Exception as e:
+            sys.stderr.write(f"Standard model inference notice: {e}\n")
+
+    # 2. Run Fine-tuned Flood Disaster Model
+    if os.path.exists(flood_model_path):
+        try:
+            flood_model = YOLO(flood_model_path)
+            flood_results = flood_model.predict(source=frame, conf=0.15, verbose=False)[0]
+            for box in flood_results.boxes:
+                coords = box.xyxy[0].tolist()
+                w_norm = max(0.0, coords[2] - coords[0]) / orig_w
+                h_norm = max(0.0, coords[3] - coords[1]) / orig_h
+                cls_id = int(box.cls[0])
+                cls_name = flood_results.names.get(cls_id, "stranded_person")
+                conf = float(box.conf[0])
+
+                x_center = (coords[0] + coords[2]) / (2 * orig_w)
+                y_center = (coords[1] + coords[3]) / (2 * orig_h)
+
+                already_found = any(
+                    abs((d["bbox"][0] + d["bbox"][2]/2) - x_center) < 0.10 and
+                    abs((d["bbox"][1] + d["bbox"][3]/2) - y_center) < 0.10
+                    for d in detections
+                )
+
+                if not already_found:
+                    detections.append({
+                        "class": "Person (Stranded)" if "person" in cls_name.lower() else "Victims Group",
+                        "confidence": round(conf, 3),
+                        "bbox": [
+                            round(coords[0] / orig_w, 4),
+                            round(coords[1] / orig_h, 4),
+                            round(w_norm, 4),
+                            round(h_norm, 4)
+                        ]
+                    })
+        except Exception as e:
+            sys.stderr.write(f"Flood model inference notice: {e}\n")
 
     victims_count = len([d for d in detections if "person" in d["class"].lower() or "victim" in d["class"].lower()])
     vehicles_count = len([d for d in detections if "vehicle" in d["class"].lower()])
