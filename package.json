@@ -1,0 +1,10 @@
+{
+  "name": "drone-flood-platform",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "postinstall": "pip3 install --break-system-packages opencv-python-headless ultralytics || true && cd backend && npm install && npm run build && npm run seed",
+    "build": "pip3 install --break-system-packages opencv-python-headless ultralytics || true && cd backend && npm run build && npm run seed",
+    "start": "cd backend && npm start"
+  }
+}
