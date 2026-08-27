@@ -140,6 +140,11 @@ export const streamService = {
             }
           });
 
+          ffmpegProcess.on('error', (err) => {
+            console.error('[FFmpeg Process Error]', err.message);
+            streamService.stopStream();
+          });
+
           ffmpegProcess.on('close', (code) => {
             console.log(`FFmpeg process exited with code ${code}`);
           });
