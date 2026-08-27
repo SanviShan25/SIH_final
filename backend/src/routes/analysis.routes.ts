@@ -127,16 +127,12 @@ router.get('/detections/latest', async (_req, res) => {
   return res.json({
     success: true,
     data: {
-      detections: [
-        { id: '1', class: 'Person', confidence: 0.94, bbox: [0.45, 0.30, 0.08, 0.12] },
-        { id: '2', class: 'Rescue Boat', confidence: 0.96, bbox: [0.20, 0.40, 0.18, 0.09] },
-        { id: '3', class: 'Submerged Vehicle', confidence: 0.88, bbox: [0.65, 0.60, 0.14, 0.11] },
-      ],
-      waterCoverage: 68.0,
-      victimsCount: 1,
-      vehiclesCount: 1,
-      boatsCount: 1,
-      roadsBlocked: 2,
+      detections: [],
+      waterCoverage: 0.0,
+      victimsCount: 0,
+      vehiclesCount: 0,
+      boatsCount: 0,
+      roadsBlocked: 0,
     },
   });
 });
