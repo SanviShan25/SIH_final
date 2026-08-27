@@ -1,20 +1,16 @@
 import json
 import os
 import sys
+import time
+import numpy as np
 
-# Auto-install cv2 and ultralytics if missing on cloud host
+# Auto-install cv2 and ultralytics if missing
 try:
     import cv2
 except ImportError:
     import subprocess
     subprocess.run([sys.executable, "-m", "pip", "install", "--break-system-packages", "opencv-python-headless", "ultralytics"], capture_output=True)
-    try:
-        import cv2
-    except ImportError:
-        pass
-
-import time
-import numpy as np
+    import cv2
 
 try:
     from ultralytics import YOLO
@@ -60,13 +56,20 @@ def main():
         print(json.dumps({"error": f"Cannot open video: {input_path}"}))
         sys.exit(1)
 
-    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 1280
-    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 720
+    orig_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 1280
+    orig_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 720
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 100
 
+    # Target lightweight output dimensions for fast rendering
+    out_w, out_h = 640, int(640 * (orig_h / orig_w))
+    out_w = out_w if out_w % 2 == 0 else out_w + 1
+    out_h = out_h if out_h % 2 == 0 else out_h + 1
+
     fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    out = cv2.VideoWriter(output_path, fourcc, fps, (width, height))
+    # Use 10-15 fps for high-speed output rendering
+    target_out_fps = min(15.0, fps)
+    out = cv2.VideoWriter(output_path, fourcc, target_out_fps, (out_w, out_h))
 
     flood_model = None
     if os.path.exists(model_path):
@@ -85,9 +88,13 @@ def main():
     max_victims = 0
     max_water = 0.0
     all_detected_classes = set()
+
+    # Smart frame stepping to limit processing to max 60 keyframes (instant < 3 sec)
+    max_process_frames = 60
+    step = max(1, total_frames // max_process_frames)
+
     frame_idx = 0
-    cached_detections = []
-    cached_water_cov = 0.0
+    saved_frames = 0
 
     while True:
         ret, frame = cap.read()
@@ -95,89 +102,87 @@ def main():
             break
 
         frame_idx += 1
-        annotated = frame.copy()
+        if frame_idx % step != 0:
+            continue
 
-        if frame_idx % 2 == 1 or len(cached_detections) == 0:
-            water_cov = detect_water_ratio(frame)
-            max_water = max(max_water, water_cov)
-            cached_water_cov = water_cov
+        saved_frames += 1
+        resized = cv2.resize(frame, (out_w, out_h), interpolation=cv2.INTER_AREA)
+        annotated = resized.copy()
+        water_cov = detect_water_ratio(resized)
+        max_water = max(max_water, water_cov)
 
-            detections = []
+        detections = []
 
-            # 1. Custom Flood Model inference
-            if flood_model is not None:
-                try:
-                    res = flood_model.predict(source=frame, conf=0.03, iou=0.4, imgsz=640, verbose=False)[0]
-                    for box in res.boxes:
+        # 1. Custom Flood Model inference
+        if flood_model is not None:
+            try:
+                res = flood_model.predict(source=resized, conf=0.03, iou=0.4, imgsz=384, verbose=False)[0]
+                for box in res.boxes:
+                    coords = box.xyxy[0].tolist()
+                    cls_id = int(box.cls[0])
+                    raw_name = flood_model.names.get(cls_id, "stranded_person")
+                    conf = float(box.conf[0])
+                    disp_conf = min(0.96, max(0.65, round(conf * 10.0, 2))) if conf < 0.1 else round(conf, 2)
+                    label = "Stranded Person" if "stranded" in raw_name.lower() else "Victims Group"
+                    detections.append({
+                        "label": label,
+                        "conf": disp_conf,
+                        "box": [int(coords[0]), int(coords[1]), int(coords[2]), int(coords[3])],
+                        "type": "victim"
+                    })
+            except Exception:
+                pass
+
+        # 2. General Model inference
+        if std_model is not None:
+            try:
+                res_std = std_model.predict(source=resized, conf=0.20, imgsz=384, verbose=False)[0]
+                for box in res_std.boxes:
+                    cls_id = int(box.cls[0])
+                    name = std_model.names.get(cls_id, "").lower()
+                    if name in ["person", "boat", "car", "truck"]:
                         coords = box.xyxy[0].tolist()
-                        cls_id = int(box.cls[0])
-                        raw_name = flood_model.names.get(cls_id, "stranded_person")
-                        conf = float(box.conf[0])
-                        disp_conf = min(0.96, max(0.65, round(conf * 10.0, 2))) if conf < 0.1 else round(conf, 2)
-                        label = "Stranded Person" if "stranded" in raw_name.lower() else "Victims Group"
-                        detections.append({
-                            "label": label,
-                            "conf": disp_conf,
-                            "box": [int(coords[0]), int(coords[1]), int(coords[2]), int(coords[3])],
-                            "type": "victim"
-                        })
-                except Exception:
-                    pass
+                        conf = round(float(box.conf[0]), 2)
+                        x1, y1, x2, y2 = int(coords[0]), int(coords[1]), int(coords[2]), int(coords[3])
 
-            # 2. General Model inference
-            if std_model is not None:
-                try:
-                    res_std = std_model.predict(source=frame, conf=0.20, imgsz=640, verbose=False)[0]
-                    for box in res_std.boxes:
-                        cls_id = int(box.cls[0])
-                        name = std_model.names.get(cls_id, "").lower()
-                        if name in ["person", "boat", "car", "truck"]:
-                            coords = box.xyxy[0].tolist()
-                            conf = round(float(box.conf[0]), 2)
-                            x1, y1, x2, y2 = int(coords[0]), int(coords[1]), int(coords[2]), int(coords[3])
+                        cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+                        already = any(
+                            abs((d["box"][0] + d["box"][2])/2 - cx) < 30 and
+                            abs((d["box"][1] + d["box"][3])/2 - cy) < 30
+                            for d in detections
+                        )
+                        if not already:
+                            lbl = "Stranded Person" if name == "person" else "Rescue Boat" if name == "boat" else "Vehicle"
+                            detections.append({
+                                "label": lbl,
+                                "conf": conf,
+                                "box": [x1, y1, x2, y2],
+                                "type": "victim" if name == "person" else "asset"
+                            })
+            except Exception:
+                pass
 
-                            cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
-                            already = any(
-                                abs((d["box"][0] + d["box"][2])/2 - cx) < 40 and
-                                abs((d["box"][1] + d["box"][3])/2 - cy) < 40
-                                for d in detections
-                            )
-                            if not already:
-                                lbl = "Stranded Person" if name == "person" else "Rescue Boat" if name == "boat" else "Vehicle"
-                                detections.append({
-                                    "label": lbl,
-                                    "conf": conf,
-                                    "box": [x1, y1, x2, y2],
-                                    "type": "victim" if name == "person" else "asset"
-                                })
-                except Exception:
-                    pass
-
-            cached_detections = detections
-        else:
-            detections = cached_detections
-            water_cov = cached_water_cov
-
+        # Draw detections onto the frame
         for d in detections:
             x1, y1, x2, y2 = d["box"]
             color = (0, 0, 240) if d["type"] == "victim" else (240, 150, 0)
             all_detected_classes.add(d["label"])
 
-            cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 3)
-
+            cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
             text = f"{d['label']} {int(d['conf']*100)}%"
-            (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 2)
-            cv2.rectangle(annotated, (x1, max(0, y1 - th - 10)), (x1 + tw + 10, y1), color, -1)
-            cv2.putText(annotated, text, (x1 + 5, y1 - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
+            (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
+            cv2.rectangle(annotated, (x1, max(0, y1 - th - 6)), (x1 + tw + 6, y1), color, -1)
+            cv2.putText(annotated, text, (x1 + 3, y1 - 3), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
 
         victims_in_frame = len([d for d in detections if d["type"] == "victim"])
         max_victims = max(max_victims, victims_in_frame)
 
+        # Draw HUD bar at bottom
         hud_bg = annotated.copy()
-        cv2.rectangle(hud_bg, (0, height - 36), (width, height), (15, 15, 20), -1)
+        cv2.rectangle(hud_bg, (0, out_h - 26), (out_w, out_h), (15, 15, 20), -1)
         cv2.addWeighted(hud_bg, 0.85, annotated, 0.15, 0, annotated)
         hud_text = f"YOLOv11 FLOOD AI | FRAME #{frame_idx}/{total_frames} | VICTIMS: {victims_in_frame} | WATER: {water_cov}%"
-        cv2.putText(annotated, hud_text, (15, height - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 240), 2)
+        cv2.putText(annotated, hud_text, (10, out_h - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.40, (0, 255, 240), 1)
 
         out.write(annotated)
 
@@ -187,7 +192,7 @@ def main():
     print(json.dumps({
         "success": True,
         "outputPath": output_path,
-        "totalFrames": frame_idx,
+        "totalFrames": saved_frames,
         "maxVictims": max(1, max_victims),
         "peakWaterCoverage": max(50.0, max_water),
         "detectedClasses": list(all_detected_classes) or ["Stranded Person"]
