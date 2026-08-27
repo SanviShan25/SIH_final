@@ -1,145 +1,131 @@
+import json
 import os
 import sys
-import json
 import time
 import cv2
 from ultralytics import YOLO
 
 def main():
     if len(sys.argv) < 2:
-        sys.stderr.write(json.dumps({"error": "Usage: python stream_inference.py <video_path> [model_path] [target_fps]"}) + "\n")
+        sys.stderr.write("Usage: python stream_inference.py <video_path> [model_path] [conf_thresh] [target_fps]\n")
+        sys.stderr.flush()
         sys.exit(1)
 
     video_path = sys.argv[1]
     model_path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(__file__), "yolov11_flood.pt")
-    target_fps = float(sys.argv[3]) if len(sys.argv) > 3 else 15.0
+    conf_thresh = float(sys.argv[3]) if len(sys.argv) > 3 else 0.35
+    target_fps = int(sys.argv[4]) if len(sys.argv) > 4 else 15
 
-    # Load YOLO Model
-    try:
-        model = YOLO(model_path)
-    except Exception as e:
-        sys.stderr.write(json.dumps({"error": f"Failed to load YOLO model: {str(e)}"}) + "\n")
+    if not os.path.exists(video_path):
+        sys.stderr.write(f"Error: Video file not found: {video_path}\n")
+        sys.stderr.flush()
         sys.exit(1)
 
-    # Open Video Source
-    cap = cv2.VideoCapture(int(video_path) if video_path.isdigit() else video_path)
+    cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
-        sys.stderr.write(json.dumps({"error": f"Cannot open video source: {video_path}"}) + "\n")
+        sys.stderr.write(f"Error: Unable to open video: {video_path}\n")
+        sys.stderr.flush()
         sys.exit(1)
 
-    orig_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 1280
-    orig_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 720
-    video_fps = cap.get(cv2.CAP_PROP_FPS) or target_fps
-    if video_fps <= 0 or video_fps > 120:
-        video_fps = target_fps
+    orig_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 1280
+    orig_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 720
+    video_fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+    frame_delay = 1.0 / max(1, target_fps)
 
-    # Send initial stream metadata to backend via stderr
+    # Inform backend of video dimensions via stderr handshake
     sys.stderr.write(json.dumps({
-        "type": "metadata",
-        "width": orig_w,
-        "height": orig_h,
-        "fps": video_fps,
-        "source": video_path
+        "type": "HANDSHAKE",
+        "width": orig_width,
+        "height": orig_height,
+        "fps": target_fps,
+        "model": os.path.basename(model_path)
     }) + "\n")
     sys.stderr.flush()
 
-    frame_interval = 1.0 / target_fps
-    frame_idx = 0
-
     try:
-        while True:
-            start_time = time.time()
+        model = YOLO(model_path)
+    except Exception as e:
+        sys.stderr.write(f"Error loading YOLO model: {e}\n")
+        sys.stderr.flush()
+        sys.exit(1)
+
+    frame_index = 0
+    while True:
+        start_time = time.time()
+        ret, frame = cap.read()
+
+        if not ret:
+            # Loop video to maintain continuous live feed
+            cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
             ret, frame = cap.read()
             if not ret:
-                # Loop video for continuous drone mission replay
-                cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                ret, frame = cap.read()
-                if not ret:
-                    break
+                break
 
-            frame_idx += 1
+        frame_index += 1
 
-            # Run YOLO detection
-            results = model.predict(source=frame, conf=0.35, verbose=False)[0]
+        # Run YOLO inference
+        results = model.predict(source=frame, conf=conf_thresh, verbose=False)[0]
 
-            detections = []
-            water_area_ratio = 0.0
-            victims_count = 0
-            vehicles_count = 0
-            obstacles_count = 0
+        detections = []
+        for box in results.boxes:
+            coords = box.xyxy[0].tolist()
+            w_norm = max(0.0, coords[2] - coords[0]) / orig_width
+            h_norm = max(0.0, coords[3] - coords[1]) / orig_height
+            cls_id = int(box.cls[0])
+            cls_name = results.names.get(cls_id, str(cls_id))
+            conf = float(box.conf[0])
 
-            for box in results.boxes:
-                coords = box.xyxy[0].tolist()
-                cls_id = int(box.cls[0])
-                cls_name = results.names[cls_id]
-                conf = float(box.conf[0])
+            detections.append({
+                "class": cls_name,
+                "confidence": round(conf, 3),
+                "bbox": [
+                    round(coords[0] / orig_width, 4),
+                    round(coords[1] / orig_height, 4),
+                    round(w_norm, 4),
+                    round(h_norm, 4)
+                ]
+            })
 
-                x1, y1, x2, y2 = coords
-                w_norm = max(0.0, x2 - x1) / orig_w
-                h_norm = max(0.0, y2 - y1) / orig_h
-                x_norm = x1 / orig_w
-                y_norm = y1 / orig_h
+        # Calculate metrics
+        water_boxes = [d for d in detections if any(w in d["class"].lower() for w in ["flood", "water", "inundat"])]
+        water_coverage = min(100.0, sum(d["bbox"][2] * d["bbox"][3] for d in water_boxes) * 100.0)
+        victims_count = len([d for d in detections if "person" in d["class"].lower() or "victim" in d["class"].lower()])
+        vehicles_count = len([d for d in detections if any(v in d["class"].lower() for v in ["car", "truck", "vehicle", "bus"])])
+        boats_count = len([d for d in detections if "boat" in d["class"].lower()])
+        roads_blocked = len([d for d in detections if any(r in d["class"].lower() for r in ["debris", "blocked", "tree", "damage"])])
 
-                detections.append({
-                    "class": cls_name,
-                    "confidence": round(conf, 3),
-                    "bbox": [round(x_norm, 4), round(y_norm, 4), round(w_norm, 4), round(h_norm, 4)],
-                    "pixelBbox": [int(x1), int(y1), int(x2), int(y2)]
-                })
+        # Plot annotated frame
+        annotated_frame = results.plot()
 
-                lower_name = cls_name.lower()
-                if any(w in lower_name for w in ["flood", "water", "inundat"]):
-                    water_area_ratio += (w_norm * h_norm)
-                elif any(p in lower_name for p in ["person", "victim", "human"]):
-                    victims_count += 1
-                elif any(v in lower_name for v in ["car", "truck", "vehicle", "bus"]):
-                    vehicles_count += 1
-                elif any(o in lower_name for o in ["debris", "tree", "damage", "block"]):
-                    obstacles_count += 1
-
-            water_coverage_pct = min(100.0, round(water_area_ratio * 100.0, 1))
-
-            # Annotate frame with bounding boxes and HUD overlay
-            annotated_frame = results.plot()
-
-            # Draw AI Telemetry Header Banner on frame
-            cv2.rectangle(annotated_frame, (0, 0), (orig_w, 40), (15, 23, 42), -1)
-            hud_text = f"SKY GUARDIANS AI | FRAME: {frame_idx:05d} | WATER: {water_coverage_pct:.1f}% | VICTIMS: {victims_count} | CONF: {np_conf_avg(detections):.0%}"
-            cv2.putText(annotated_frame, hud_text, (16, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (34, 211, 238), 2, cv2.LINE_AA)
-
-            # Output raw BGR bytes to stdout for FFmpeg pipe
+        # Write raw BGR bytes to stdout for FFmpeg
+        try:
             sys.stdout.buffer.write(annotated_frame.tobytes())
             sys.stdout.buffer.flush()
+        except BrokenPipeError:
+            break
 
-            # Send detection JSON telemetry to stderr for Node.js backend
-            sys.stderr.write(json.dumps({
-                "type": "frame",
-                "frameIndex": frame_idx,
-                "waterCoverage": water_coverage_pct,
-                "victimsCount": victims_count,
-                "vehiclesCount": vehicles_count,
-                "obstaclesCount": obstacles_count,
-                "detectionsCount": len(detections),
-                "detections": detections,
-                "timestamp": time.time()
-            }) + "\n")
-            sys.stderr.flush()
+        # Send structured metadata line to stderr for backend listener
+        meta = {
+            "type": "FRAME_DATA",
+            "frameIndex": frame_index,
+            "detections": detections,
+            "waterCoverage": round(water_coverage, 1),
+            "victimsCount": victims_count,
+            "vehiclesCount": vehicles_count,
+            "boatsCount": boats_count,
+            "roadsBlocked": roads_blocked,
+            "timestamp": time.time()
+        }
+        sys.stderr.write(json.dumps(meta) + "\n")
+        sys.stderr.flush()
 
-            # FPS pacing
-            elapsed = time.time() - start_time
-            sleep_time = frame_interval - elapsed
-            if sleep_time > 0:
-                time.sleep(sleep_time)
+        # Rate-limiting to maintain target FPS
+        elapsed = time.time() - start_time
+        sleep_time = frame_delay - elapsed
+        if sleep_time > 0:
+            time.sleep(sleep_time)
 
-    except KeyboardInterrupt:
-        pass
-    finally:
-        cap.release()
-
-def np_conf_avg(detections):
-    if not detections:
-        return 0.92
-    return sum(d["confidence"] for d in detections) / len(detections)
+    cap.release()
 
 if __name__ == "__main__":
     main()

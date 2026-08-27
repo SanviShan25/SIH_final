@@ -18,6 +18,13 @@ export function initSocketIO(server: HTTPServer, corsOrigin: string = '*'): Sock
   return ioInstance;
 }
 
-export function getIO(): SocketIOServer | null {
+export function getIO(): SocketIOServer {
+  if (!ioInstance) {
+    throw new Error('Socket.io has not been initialized. Call initSocketIO first.');
+  }
+  return ioInstance;
+}
+
+export function tryGetIO(): SocketIOServer | null {
   return ioInstance;
 }

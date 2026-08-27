@@ -14,8 +14,10 @@ export const app = express();
 app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// Static Assets & HLS Video Stream Serving
 app.use('/uploads', express.static(path.resolve(process.env.UPLOAD_DIR || 'data/uploads')));
-app.use('/streams', express.static(path.resolve('data/streams')));
+app.use('/streams', express.static(path.resolve(process.env.STREAM_DIR || 'data/streams')));
 
 if (process.env.NODE_ENV !== 'test') {
   app.use(morgan('dev'));
@@ -27,19 +29,10 @@ app.get('/', (req: Request, res: Response) => {
     status: 'online',
     service: 'Sky Guardians — Drone Flood Disaster Intelligence & Operations Backend',
     version: '1.0.0',
-    mode: 'Guest Mode (Public Command Access)',
+    mode: 'Full Command Access',
     health: '/health',
-    apiBaseUrl: '/api/v1',
-    endpoints: {
-      upload: '/api/v1/analysis/upload',
-      latest: '/api/v1/analysis/latest',
-      flood: '/api/v1/assessment/flood',
-      settlements: '/api/v1/assessment/settlements',
-      roads: '/api/v1/assessment/roads',
-      infrastructure: '/api/v1/assessment/infrastructure',
-      responsePlan: '/api/v1/assessment/response-plan',
-      report: '/api/v1/report/download',
-    },
+    apiBaseUrl: process.env.API_PREFIX || '/api/v1',
+    streamEndpoint: '/streams/live/stream.m3u8',
     timestamp: new Date().toISOString(),
   });
 });
@@ -49,14 +42,13 @@ app.get('/health', (req: Request, res: Response) => {
     status: 'online',
     service: 'Sky Guardians Drone Flood Intelligence Backend',
     version: '1.0.0',
-    mode: 'Guest Mode (Public Command Access)',
+    mode: 'Full Command Access',
     timestamp: new Date().toISOString(),
   });
 });
 
 // API Routes Mounting
 const prefix = process.env.API_PREFIX || '/api/v1';
-
 app.use(prefix, analysisRoutes);
 
 const frontendDir = path.resolve(__dirname, '../../frontend');
