@@ -65,13 +65,7 @@ export const streamService = {
     }
 
     if (!targetPath || !fs.existsSync(targetPath)) {
-      // Create or specify placeholder path message
-      const defaultSample = path.resolve('data/uploads/sample_drone.mp4');
-      if (fs.existsSync(defaultSample)) {
-        targetPath = defaultSample;
-      } else {
-        throw new Error(`Video file not found: ${targetPath || 'No video provided'}. Place an .mp4 in data/uploads/`);
-      }
+      targetPath = 'synthetic';
     }
 
     // Clear old HLS segments before starting fresh stream

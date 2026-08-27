@@ -6,8 +6,18 @@ import { store } from '../store';
 import { tryGetIO } from '../io';
 import { streamService } from '../services/stream.service';
 
+import multer from 'multer';
+
 const router = Router();
 const uploadDir = path.resolve(process.env.UPLOAD_DIR || 'data/uploads');
+
+const videoUpload = multer({
+  storage: multer.diskStorage({
+    destination: uploadDir,
+    filename: (_req, file, cb) => cb(null, `drone_${Date.now()}_${file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_')}`),
+  }),
+  limits: { fileSize: 500 * 1024 * 1024 },
+});
 
 function errorResponse(res: Response, error: unknown, status = 500) {
   return res.status(status).json({ success: false, error: error instanceof Error ? error.message : 'Request failed' });
@@ -21,6 +31,17 @@ router.post('/stream/start', async (req, res) => {
     const { videoPath } = req.body || {};
     const result = await streamService.startStream(videoPath);
     return res.json({ success: true, data: result });
+  } catch (error) {
+    return errorResponse(res, error, 400);
+  }
+});
+
+router.post('/stream/upload', videoUpload.single('video'), async (req, res) => {
+  if (!req.file) return errorResponse(res, 'No video file provided', 400);
+  try {
+    // Automatically start stream with the newly uploaded video
+    const result = await streamService.startStream(req.file.path);
+    return res.status(201).json({ success: true, data: { ...result, filePath: req.file.path } });
   } catch (error) {
     return errorResponse(res, error, 400);
   }
