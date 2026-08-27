@@ -1,10 +1,27 @@
 import json
 import os
 import sys
+
+# Auto-install cv2 and ultralytics if missing on cloud host
+try:
+    import cv2
+except ImportError:
+    import subprocess
+    subprocess.run([sys.executable, "-m", "pip", "install", "--break-system-packages", "opencv-python-headless", "ultralytics"], capture_output=True)
+    try:
+        import cv2
+    except ImportError:
+        pass
+
 import time
-import cv2
 import numpy as np
-from ultralytics import YOLO
+
+try:
+    from ultralytics import YOLO
+except ImportError:
+    import subprocess
+    subprocess.run([sys.executable, "-m", "pip", "install", "--break-system-packages", "ultralytics"], capture_output=True)
+    from ultralytics import YOLO
 
 def detect_water_ratio(frame):
     try:
@@ -72,7 +89,6 @@ def main():
     cached_detections = []
     cached_water_cov = 0.0
 
-    # Process every frame with tracking cache for 10x speed boost
     while True:
         ret, frame = cap.read()
         if not ret:
@@ -81,7 +97,6 @@ def main():
         frame_idx += 1
         annotated = frame.copy()
 
-        # Run full inference every 2 frames, reuse boxes on alternate frames
         if frame_idx % 2 == 1 or len(cached_detections) == 0:
             water_cov = detect_water_ratio(frame)
             max_water = max(max_water, water_cov)
@@ -143,16 +158,13 @@ def main():
             detections = cached_detections
             water_cov = cached_water_cov
 
-        # Draw detections onto the frame
         for d in detections:
             x1, y1, x2, y2 = d["box"]
             color = (0, 0, 240) if d["type"] == "victim" else (240, 150, 0)
             all_detected_classes.add(d["label"])
 
-            # Bounding box
             cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 3)
 
-            # Badge banner
             text = f"{d['label']} {int(d['conf']*100)}%"
             (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 2)
             cv2.rectangle(annotated, (x1, max(0, y1 - th - 10)), (x1 + tw + 10, y1), color, -1)
@@ -161,7 +173,6 @@ def main():
         victims_in_frame = len([d for d in detections if d["type"] == "victim"])
         max_victims = max(max_victims, victims_in_frame)
 
-        # Draw HUD bar at bottom
         hud_bg = annotated.copy()
         cv2.rectangle(hud_bg, (0, height - 36), (width, height), (15, 15, 20), -1)
         cv2.addWeighted(hud_bg, 0.85, annotated, 0.15, 0, annotated)

@@ -7,7 +7,8 @@
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "seed": "ts-node src/seed.ts"
+    "seed": "ts-node src/seed.ts",
+    "postinstall": "pip3 install --break-system-packages opencv-python-headless ultralytics || pip install opencv-python-headless ultralytics || true"
   },
   "keywords": [
     "drone",
