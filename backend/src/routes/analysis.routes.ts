@@ -39,11 +39,57 @@ router.post('/stream/start', async (req, res) => {
 router.post('/stream/upload', videoUpload.single('video'), async (req, res) => {
   if (!req.file) return errorResponse(res, 'No video file provided', 400);
   try {
-    // Automatically start stream with the newly uploaded video
     const result = await streamService.startStream(req.file.path);
     return res.status(201).json({ success: true, data: { ...result, filePath: req.file.path } });
   } catch (error) {
     return errorResponse(res, error, 400);
+  }
+});
+
+router.post('/analysis/frame', async (req, res) => {
+  try {
+    const { imageBase64 } = req.body || {};
+    if (!imageBase64) return errorResponse(res, 'No frame data provided', 400);
+
+    const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, '');
+    const frameBuffer = Buffer.from(base64Data, 'base64');
+    const tempFramePath = path.join(uploadDir, `frame_${randomUUID()}.jpg`);
+    await writeFile(tempFramePath, frameBuffer);
+
+    const { spawn } = await import('child_process');
+    const pythonBin = process.env.PYTHON_BIN || 'python3';
+    const scriptPath = path.resolve(__dirname, '../../../ml/inference.py');
+    const modelPath = process.env.YOLO_MODEL_PATH || path.resolve(__dirname, '../../../ml/yolov11_flood.pt');
+
+    const child = spawn(pythonBin, [scriptPath, tempFramePath, uploadDir, modelPath]);
+    let output = '';
+    let error = '';
+
+    child.stdout.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+    child.stderr.on('data', (chunk: Buffer) => { error += chunk.toString(); });
+
+    child.on('close', async (code) => {
+      // Clean up temp file
+      const { unlink } = await import('fs/promises');
+      unlink(tempFramePath).catch(() => null);
+
+      if (code !== 0) {
+        return errorResponse(res, new Error(error || `Inference error: ${code}`), 422);
+      }
+
+      try {
+        const result = JSON.parse(output.trim());
+        const io = tryGetIO();
+        if (io) {
+          io.emit('detection:new', result);
+        }
+        return res.json({ success: true, data: result });
+      } catch {
+        return errorResponse(res, new Error('Invalid JSON from AI inference'));
+      }
+    });
+  } catch (err) {
+    return errorResponse(res, err);
   }
 });
 
