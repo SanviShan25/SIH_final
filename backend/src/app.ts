@@ -11,9 +11,13 @@ dotenv.config();
 export const app = express();
 
 // Middlewares
-app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(cors({
+  origin: '*',
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'Origin', 'X-Requested-With'],
+}));
+app.use(express.json({ limit: '150mb' }));
+app.use(express.urlencoded({ extended: true, limit: '150mb' }));
 
 // Static Assets & HLS Video Stream Serving
 app.use('/uploads', express.static(path.resolve(process.env.UPLOAD_DIR || 'data/uploads')));
