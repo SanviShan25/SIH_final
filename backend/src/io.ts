@@ -1,0 +1,23 @@
+import { Server as SocketIOServer } from 'socket.io';
+import type { Server as HTTPServer } from 'http';
+
+let ioInstance: SocketIOServer | null = null;
+
+export function initSocketIO(server: HTTPServer, corsOrigin: string = '*'): SocketIOServer {
+  ioInstance = new SocketIOServer(server, {
+    cors: { origin: corsOrigin, methods: ['GET', 'POST'] },
+  });
+
+  ioInstance.on('connection', (socket) => {
+    console.log(`⚡ WebSocket client connected: ${socket.id}`);
+    socket.on('disconnect', (reason) => {
+      console.log(`🔌 WebSocket client disconnected: ${socket.id} (${reason})`);
+    });
+  });
+
+  return ioInstance;
+}
+
+export function getIO(): SocketIOServer | null {
+  return ioInstance;
+}

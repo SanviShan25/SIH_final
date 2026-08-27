@@ -15,6 +15,7 @@ app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use('/uploads', express.static(path.resolve(process.env.UPLOAD_DIR || 'data/uploads')));
+app.use('/streams', express.static(path.resolve('data/streams')));
 
 if (process.env.NODE_ENV !== 'test') {
   app.use(morgan('dev'));

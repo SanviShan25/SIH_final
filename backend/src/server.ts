@@ -1,26 +1,16 @@
 import http from 'http';
-import { Server as SocketIOServer } from 'socket.io';
 import { app } from './app';
+import { initSocketIO } from './io';
 
 const PORT = process.env.PORT || 8000;
 const CORS_ORIGIN = process.env.CORS_ORIGIN || '*';
 
 const server = http.createServer(app);
 
-// ─── Socket.io Setup ──────────────────────────────────────────────────────────
-export const io = new SocketIOServer(server, {
-  cors: { origin: CORS_ORIGIN, methods: ['GET', 'POST'] },
-});
+// Initialize Socket.io
+export const io = initSocketIO(server, CORS_ORIGIN);
 
-io.on('connection', (socket) => {
-  console.log(`⚡ WebSocket client connected: ${socket.id}`);
-  socket.on('disconnect', (reason) => {
-    console.log(`🔌 WebSocket client disconnected: ${socket.id} (${reason})`);
-  });
-});
-
-// ─── Live Drone Telemetry Simulation ─────────────────────────────────────────
-// Simulates two drones flying over the disaster zone and broadcasts GPS updates
+// ─── Live Telemetry Broadcast ───────────────────────────────────────────────
 const DRONE_FLEET = [
   { droneId: 'DRONE-001', baseLat: 28.6139, baseLng: 77.2090, altitudeM: 120, speedKmh: 45, batteryPct: 84, signalQuality: 92, flightMode: 'AUTONOMOUS RECON', status: 'Active' },
   { droneId: 'DRONE-002', baseLat: 28.6180, baseLng: 77.2150, altitudeM: 0, speedKmh: 0, batteryPct: 98, signalQuality: 98, flightMode: 'READY FOR DISPATCH', status: 'Standby' },
