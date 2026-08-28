@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { randomUUID } from 'crypto';
-import { readFile, writeFile } from 'fs/promises';
+import { readFile, writeFile, unlink } from 'fs/promises';
+import { existsSync } from 'fs';
 import path from 'path';
 import { store } from '../store';
 import { tryGetIO } from '../io';
@@ -19,9 +20,79 @@ const videoUpload = multer({
   limits: { fileSize: 500 * 1024 * 1024 },
 });
 
+const mediaUpload = multer({
+  storage: multer.diskStorage({
+    destination: uploadDir,
+    filename: (_req, file, cb) => cb(null, `media_${Date.now()}_${file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_')}`),
+  }),
+  limits: { fileSize: 500 * 1024 * 1024 },
+});
+
 function errorResponse(res: Response, error: unknown, status = 500) {
   return res.status(status).json({ success: false, error: error instanceof Error ? error.message : 'Request failed' });
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 0. LOCAL MEDIA FILE MANAGEMENT (PHOTOS & VIDEOS)
+// ─────────────────────────────────────────────────────────────────────────────
+
+router.get('/media', async (_req, res) => {
+  try {
+    const items = await store.mediaItem.findMany();
+    return res.json({ success: true, data: items });
+  } catch (error) {
+    return errorResponse(res, error);
+  }
+});
+
+router.post('/media/upload', mediaUpload.single('file'), async (req, res) => {
+  if (!req.file) return errorResponse(res, 'No file uploaded', 400);
+  try {
+    const isVideo = req.file.mimetype.startsWith('video/') || /\.(mp4|mov|avi|webm|mkv)$/i.test(req.file.originalname);
+    const mediaType: 'image' | 'video' = isVideo ? 'video' : 'image';
+    const relativeUrl = `/uploads/${req.file.filename}`;
+
+    const media = await store.mediaItem.create({
+      filename: req.file.filename,
+      originalName: req.file.originalname,
+      mediaType,
+      fileSize: req.file.size,
+      filePath: req.file.path,
+      url: relativeUrl,
+      sector: req.body.sector || 'Sector 12',
+      waterCoverage: req.body.waterCoverage ? Number(req.body.waterCoverage) : undefined,
+      victimsCount: req.body.victimsCount ? Number(req.body.victimsCount) : undefined,
+    });
+
+    return res.status(201).json({ success: true, data: media });
+  } catch (error) {
+    return errorResponse(res, error, 400);
+  }
+});
+
+router.delete('/media/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const existing = await store.mediaItem.findById(id);
+    if (!existing) {
+      return errorResponse(res, 'Media file not found', 404);
+    }
+
+    // Physically delete file from disk
+    if (existing.filePath && existsSync(existing.filePath)) {
+      try {
+        await unlink(existing.filePath);
+      } catch (err) {
+        console.warn(`Failed to physically remove file ${existing.filePath}:`, err);
+      }
+    }
+
+    await store.mediaItem.delete(id);
+    return res.json({ success: true, message: 'File physically deleted from disk', deletedId: id });
+  } catch (error) {
+    return errorResponse(res, error);
+  }
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. LIVE VIDEO & AI STREAM CONTROL

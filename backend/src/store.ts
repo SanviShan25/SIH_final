@@ -60,6 +60,19 @@ type WaterZone = {
   id: string; name: string; waterDepth: string; coveragePct: number;
   flowDirection: string; status: string; riskLevel: string; lastSurvey: string;
 };
+export type MediaItem = {
+  id: string;
+  filename: string;
+  originalName: string;
+  mediaType: 'image' | 'video';
+  fileSize: number;
+  filePath: string;
+  url: string;
+  uploadedAt: Date;
+  sector: string;
+  waterCoverage?: number;
+  victimsCount?: number;
+};
 
 type StoreData = {
   floodSnapshots: Snapshot[];
@@ -74,6 +87,7 @@ type StoreData = {
   reliefCamps: ReliefCamp[];
   alerts: Alert[];
   waterZones: WaterZone[];
+  mediaItems: MediaItem[];
 };
 
 // ─── Store Internals ──────────────────────────────────────────────────────────
@@ -82,7 +96,7 @@ const storePath = path.resolve(process.env.DATA_STORE_PATH || 'data/assessment-s
 const emptyStore: StoreData = {
   floodSnapshots: [], settlements: [], roadRoutes: [], infrastructureAssets: [],
   responsePlans: [], assessmentReports: [], missions: [], fieldUnits: [],
-  incidents: [], reliefCamps: [], alerts: [], waterZones: [],
+  incidents: [], reliefCamps: [], alerts: [], waterZones: [], mediaItems: [],
 };
 let writeQueue = Promise.resolve();
 
@@ -98,6 +112,7 @@ function revive(data: StoreData): StoreData {
     reliefCamps: (data.reliefCamps || []).map((i) => ({ ...i, createdAt: new Date(i.createdAt) })),
     alerts: (data.alerts || []).map((i) => ({ ...i, createdAt: new Date(i.createdAt) })),
     waterZones: data.waterZones || [],
+    mediaItems: (data.mediaItems || []).map((i) => ({ ...i, uploadedAt: new Date(i.uploadedAt) })),
   };
 }
 async function readStore(): Promise<StoreData> {
@@ -265,6 +280,37 @@ export const store = {
       const rows = (await readStore()).waterZones;
       if (!options?.riskLevel) return rows;
       return rows.filter((r) => r.riskLevel.toLowerCase() === options.riskLevel!.toLowerCase());
+    },
+  },
+  mediaItem: {
+    findMany: async () => {
+      const rows = (await readStore()).mediaItems || [];
+      return rows.sort((a, b) => Number(new Date(b.uploadedAt)) - Number(new Date(a.uploadedAt)));
+    },
+    findById: async (id: string) => {
+      const rows = (await readStore()).mediaItems || [];
+      return rows.find((m) => m.id === id) || null;
+    },
+    create: async (data: Omit<MediaItem, 'id' | 'uploadedAt'>) => {
+      const current = await readStore();
+      if (!current.mediaItems) current.mediaItems = [];
+      const item: MediaItem = {
+        ...data,
+        id: `MEDIA-${Date.now()}-${randomUUID().slice(0, 6)}`,
+        uploadedAt: new Date(),
+      };
+      current.mediaItems.unshift(item);
+      await saveStore(current);
+      return item;
+    },
+    delete: async (id: string) => {
+      const current = await readStore();
+      if (!current.mediaItems) current.mediaItems = [];
+      const idx = current.mediaItems.findIndex((m) => m.id === id);
+      if (idx === -1) return null;
+      const [removed] = current.mediaItems.splice(idx, 1);
+      await saveStore(current);
+      return removed;
     },
   },
 };
