@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 
 import analysisRoutes from './routes/analysis.routes';
+import damageRoutes from './routes/damage.routes';
 
 dotenv.config();
 
@@ -54,6 +55,7 @@ app.get('/health', (req: Request, res: Response) => {
 // API Routes Mounting
 const prefix = process.env.API_PREFIX || '/api/v1';
 app.use(prefix, analysisRoutes);
+app.use(prefix, damageRoutes);
 
 const frontendDir = path.resolve(__dirname, '../../frontend');
 app.use(express.static(frontendDir));
