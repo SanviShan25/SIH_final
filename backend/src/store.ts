@@ -209,6 +209,14 @@ export const store = {
       current.missions[idx] = { ...current.missions[idx], ...data };
       await saveStore(current); return current.missions[idx];
     },
+    delete: async (id: string) => {
+      const current = await readStore();
+      const idx = current.missions.findIndex((m) => m.id === id);
+      if (idx === -1) return null;
+      const [removed] = current.missions.splice(idx, 1);
+      await saveStore(current);
+      return removed;
+    },
   },
   fieldUnit: {
     findMany: async () => (await readStore()).fieldUnits,

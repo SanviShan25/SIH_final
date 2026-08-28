@@ -440,13 +440,13 @@ router.get('/missions', async (_req, res) => {
 
 router.post('/missions', async (req, res) => {
   try {
-    const { droneId, targetArea, altitudeM = 100, speedKmh = 40, flightMode = 'AUTONOMOUS RECON' } = req.body;
+    const { droneId, targetArea, altitudeM = 100, speedKmh = 40, flightMode = 'AUTONOMOUS RECON', status = 'Standby' } = req.body;
     if (!droneId || !targetArea) return errorResponse(res, 'droneId and targetArea are required', 400);
     const mission = await store.mission.create({
       data: {
         droneId,
         targetArea,
-        status: 'Active',
+        status,
         batteryPct: 100,
         altitudeM,
         speedKmh,
@@ -457,6 +457,28 @@ router.post('/missions', async (req, res) => {
       },
     });
     return res.status(201).json({ success: true, data: mission });
+  } catch (error) {
+    return errorResponse(res, error);
+  }
+});
+
+router.put('/missions/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const updated = await store.mission.update(id, req.body);
+    if (!updated) return errorResponse(res, 'Mission not found', 404);
+    return res.json({ success: true, data: updated });
+  } catch (error) {
+    return errorResponse(res, error);
+  }
+});
+
+router.delete('/missions/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const deleted = await store.mission.delete(id);
+    if (!deleted) return errorResponse(res, 'Mission not found', 404);
+    return res.json({ success: true, data: deleted });
   } catch (error) {
     return errorResponse(res, error);
   }
