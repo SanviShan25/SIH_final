@@ -3,6 +3,7 @@ import type { Server as HTTPServer } from 'http';
 
 let ioInstance: SocketIOServer | null = null;
 let latestDetectionState: any = null;
+let latestMavlinkState: any = null;
 
 export function initSocketIO(server: HTTPServer, corsOrigin: string = '*'): SocketIOServer {
   ioInstance = new SocketIOServer(server, {
@@ -11,6 +12,11 @@ export function initSocketIO(server: HTTPServer, corsOrigin: string = '*'): Sock
 
   ioInstance.on('connection', (socket) => {
     console.log(`⚡ WebSocket client connected: ${socket.id}`);
+
+    // If a new client connects and we have cached mavlink state, send it immediately
+    if (latestMavlinkState) {
+      socket.emit('telemetry:mavlink', latestMavlinkState);
+    }
 
     socket.on('client:detection', (detectionData) => {
       latestDetectionState = {
@@ -30,6 +36,15 @@ export function initSocketIO(server: HTTPServer, corsOrigin: string = '*'): Sock
 
 export function getLatestDetection(): any {
   return latestDetectionState;
+}
+
+export function getLatestMavlink(): any {
+  return latestMavlinkState;
+}
+
+export function broadcastMavlink(data: any): void {
+  latestMavlinkState = { ...data, receivedAt: new Date().toISOString() };
+  ioInstance?.emit('telemetry:mavlink', latestMavlinkState);
 }
 
 export function getIO(): SocketIOServer {

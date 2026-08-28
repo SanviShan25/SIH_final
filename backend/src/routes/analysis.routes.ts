@@ -4,7 +4,7 @@ import { readFile, writeFile, unlink } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
 import { store } from '../store';
-import { tryGetIO, getLatestDetection } from '../io';
+import { tryGetIO, getLatestDetection, broadcastMavlink, getLatestMavlink } from '../io';
 import { streamService } from '../services/stream.service';
 
 import multer from 'multer';
@@ -701,6 +701,42 @@ router.get('/report/current', async (_req, res) => {
       ],
     },
   });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MISSION PLANNER LIVE TELEMETRY INGESTION (USB / MAVLINK / WIFI)
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/telemetry/mavlink', (req, res) => {
+  try {
+    const { lat, lng, latitude, longitude, yaw, distToWP, dist_wp, verticalSpeed, vertical_speed, distToMAV, dist_mav, battery, altitude, speed } = req.body;
+    
+    const telemetryData = {
+      lat: typeof lat === 'number' ? lat : typeof latitude === 'number' ? latitude : parseFloat(lat || latitude) || 0.0,
+      lng: typeof lng === 'number' ? lng : typeof longitude === 'number' ? longitude : parseFloat(lng || longitude) || 0.0,
+      yaw: typeof yaw === 'number' ? yaw : parseFloat(yaw) || 0.0,
+      distToWP: typeof distToWP === 'number' ? distToWP : typeof dist_wp === 'number' ? dist_wp : parseFloat(distToWP || dist_wp) || 0.0,
+      verticalSpeed: typeof verticalSpeed === 'number' ? verticalSpeed : typeof vertical_speed === 'number' ? vertical_speed : parseFloat(verticalSpeed || vertical_speed) || 0.0,
+      distToMAV: typeof distToMAV === 'number' ? distToMAV : typeof dist_mav === 'number' ? dist_mav : parseFloat(distToMAV || dist_mav) || 0.0,
+      battery: typeof battery === 'number' ? battery : parseFloat(battery) || 84,
+      altitude: typeof altitude === 'number' ? altitude : parseFloat(altitude) || 120,
+      speed: typeof speed === 'number' ? speed : parseFloat(speed) || 45,
+      timestamp: req.body.timestamp || new Date().toISOString(),
+    };
+
+    broadcastMavlink(telemetryData);
+    return res.json({ success: true, received: telemetryData });
+  } catch (error) {
+    return errorResponse(res, error);
+  }
+});
+
+router.get('/telemetry/mavlink', (_req, res) => {
+  try {
+    const data = getLatestMavlink();
+    return res.json({ success: true, data: data || null });
+  } catch (error) {
+    return errorResponse(res, error);
+  }
 });
 
 export default router;
