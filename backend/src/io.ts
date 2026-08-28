@@ -2,6 +2,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import type { Server as HTTPServer } from 'http';
 
 let ioInstance: SocketIOServer | null = null;
+let latestDetectionState: any = null;
 
 export function initSocketIO(server: HTTPServer, corsOrigin: string = '*'): SocketIOServer {
   ioInstance = new SocketIOServer(server, {
@@ -12,6 +13,10 @@ export function initSocketIO(server: HTTPServer, corsOrigin: string = '*'): Sock
     console.log(`⚡ WebSocket client connected: ${socket.id}`);
 
     socket.on('client:detection', (detectionData) => {
+      latestDetectionState = {
+        ...detectionData,
+        receivedAt: new Date().toISOString(),
+      };
       ioInstance?.emit('detection:new', detectionData);
     });
 
@@ -21,6 +26,10 @@ export function initSocketIO(server: HTTPServer, corsOrigin: string = '*'): Sock
   });
 
   return ioInstance;
+}
+
+export function getLatestDetection(): any {
+  return latestDetectionState;
 }
 
 export function getIO(): SocketIOServer {
